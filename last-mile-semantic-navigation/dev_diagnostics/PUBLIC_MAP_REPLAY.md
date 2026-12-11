@@ -54,3 +54,13 @@ input and terminal accounting, not accuracy in the wild, actual probe sensor
 performance or legal permission to operate a robot. No real orders, map bytes,
 geometries or route coordinate lists are included. Map data attribution:
 [© OpenStreetMap contributors](https://www.openstreetmap.org/copyright).
+
+### Explicit Chinese simulation instruction
+
+The I1 CLI defaults now pass the two Chinese fixture sentences through the
+same strict address parser used in the synthetic delivery pipeline. There is
+no user address inference. Add `--instruction '虚构青禾楼1单元2层，最迟第45秒完成。'`
+to the same command to replay just the 45-second deadline. The fixture
+interprets integer deadline values as simulation seconds; legacy 拍 wording
+is accepted on that same time scale. Unit and floor are parsed fields, not
+indoor navigation destinations.

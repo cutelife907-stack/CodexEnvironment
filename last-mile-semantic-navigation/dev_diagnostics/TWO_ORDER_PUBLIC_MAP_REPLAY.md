@@ -65,3 +65,13 @@ Min feasible travel is 269.756 m in I2 and 488.740 m in I3. This is not a
 general optimality claim about either dispatch heuristic. Eight replays
 reuse one fictional pair and cannot be treated as independent samples.
 Map data: [© OpenStreetMap contributors](https://www.openstreetmap.org/copyright).
+
+### Deadline binding from Chinese text
+
+The defaults now use explicit deadlines for both fictitious address clauses
+(I2 500/500, I3 450/220). For example, add
+`--instruction-i3 '送两单：虚构云帆楼2单元3层，最迟第220秒完成；虚构青禾楼1单元2层，最迟第450秒完成。'`
+to reverse the input clauses without swapping the building-to-deadline
+association. Unknown, repeated, missing, or unbound addresses and omitted
+deadlines stop the CLI before replay. This is a restricted development
+grammar, not a real customer address or indoor delivery.

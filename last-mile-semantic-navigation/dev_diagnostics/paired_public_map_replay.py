@@ -10,13 +10,14 @@ import sys
 
 from osm_window import MAX_BYTES, ROAD, bounds, load_bytes
 from route_replay import route
+from dev_diagnostics.parsed_public_orders import single_deadlines
+from semantic_stages import ParseError
 
 SPEED_MM_PER_S = 1200
 HANDOFF_S = 5
 INSPECTION_S = 4
 CAP = 4
 MAX_GAP_M = 2
-DEADLINES_S = (60, 45)
 BLOCK = frozenset(("private", "no", "permit", "customers", "restricted", "delivery"))
 WALK_KEYS = frozenset(("access", "access:conditional", "foot", "foot:conditional",
                       "foot:forward", "foot:backward", "oneway:foot", "barrier"))
@@ -186,7 +187,12 @@ def main():
     ap.add_argument("--origin-node", required=True)
     ap.add_argument("--eval-entrance", nargs="+", required=True,
                     help="offline evaluator-only independently verified public entrances")
+    ap.add_argument('--instruction', help='explicit Chinese fixture address and deadline; default runs the two I1 texts')
     args = ap.parse_args()
+    try:
+        deadlines = single_deadlines(args.instruction)
+    except ParseError as exc:
+        ap.error(str(exc))
     if args.input == "-":
         raw = sys.stdin.buffer.read(MAX_BYTES + 1)
     else:
@@ -208,7 +214,7 @@ def main():
     door_label = {node: f"door-{i+1}" for i, node in enumerate(sorted(set(args.eval_entrance), key=int))}
     evaluated = []
     same = {}
-    for deadline in DEADLINES_S:
+    for deadline in deadlines:
         pair = []
         for v in (full, hidden):
             endpoint, summary = public_replay(v, str(args.public_building_way), args.origin_node, deadline,
@@ -229,7 +235,7 @@ def main():
               "sanitized_sha256": hashlib.sha256(sanitized).hexdigest(),
               "graph_nodes": len(full["road_nodes"]), "graph_segments": len(full["road_segments"]),
               "building_count": len(full["building_outlines"]),
-              "paired_same_public_roads": True, "speed_m_s": SPEED_MM_PER_S/1000,
+              "parsed_deadlines_s": list(deadlines), "paired_same_public_roads": True, "speed_m_s": SPEED_MM_PER_S/1000,
               "handoff_s": HANDOFF_S, "inspection_s": INSPECTION_S, "probe_cap": CAP,
               "outline_proximity_m": MAX_GAP_M, "synthetic_perfect_probe": True,
               "evaluator_only_shortest_m": distances, "anonymous_reachable_m2_candidate_distances_m": candidate_m, "same_handoff_target_by_deadline": same,

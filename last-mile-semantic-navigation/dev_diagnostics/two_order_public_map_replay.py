@@ -9,7 +9,8 @@ from pathlib import Path
 import sys
 
 from osm_window import MAX_BYTES, ROAD, bounds, load_bytes
-from semantic_stages import parse_instruction
+from semantic_stages import ParseError
+from dev_diagnostics.parsed_public_orders import PAIR_COMMANDS, parsed_deadlines
 from dev_diagnostics.paired_public_map_replay import (
     CAP, HANDOFF_S, INSPECTION_S, SPEED_MM_PER_S, as_graph, outline_candidates, shortest,
 )
@@ -18,10 +19,7 @@ PUBLIC = frozenset((None, "yes", "designated", "permissive", "official"))
 FIELDS = frozenset(("access", "foot", "barrier", "foot:conditional", "access:conditional",
                     "foot:forward", "foot:backward", "oneway:foot"))
 DIRECTIONAL = FIELDS - {"access", "foot", "barrier"}
-ORDERS = {
-    "I2": "送两单：虚构青禾楼1单元2层；虚构云帆楼2单元3层。",
-    "I3": "送两单：虚构青禾楼1单元2层，最迟第450拍完成；虚构云帆楼2单元3层，最迟第220拍完成。",
-}
+ORDERS = PAIR_COMMANDS
 
 
 def sanitize(raw, buildings):
@@ -80,9 +78,9 @@ def markers_for(public, item):
             if z["xy"] in polygon and z["node"] in public["road_nodes"]}
 
 
-def exact_m1_schedules(public, places, origin, scenario):
+def exact_m1_schedules(public, places, origin, scenario, *, instruction=None):
     graph = as_graph(public)
-    td = dict(zip(("A", "B"), [a.latest_delivery or 500 for a in parse_instruction(ORDERS[scenario])]))
+    td = parsed_deadlines(ORDERS[scenario] if instruction is None else instruction, places)
     feasible = []
     pool = {k: markers_for(public, v) for k, v in places.items()}
     examined = 0
@@ -107,13 +105,13 @@ def exact_m1_schedules(public, places, origin, scenario):
             "feasible_orderings": sorted({tuple(x["sequence"]) for x in feasible})}
 
 
-def replay_visible(public, mapped_buildings, anchor, scenario, priority, inspect, settle):
+def replay_visible(public, mapped_buildings, anchor, scenario, priority, inspect, settle, *, instruction=None):
     if public["profile"] == "M2" and "entrance_markers" in public:
         raise AssertionError("M2 entrance metadata leaked")
     graph = as_graph(public)
     if anchor not in graph["xy"] or any(b not in public["building_outlines"] for b in mapped_buildings.values()):
         raise ValueError("anchor or public outline missing")
-    tasks = dict(zip(("A","B"), [a.latest_delivery or 500 for a in parse_instruction(ORDERS[scenario])]))
+    tasks = parsed_deadlines(ORDERS[scenario] if instruction is None else instruction, mapped_buildings)
     preferred = {}
     for letter, item in mapped_buildings.items():
         if public["profile"] == "M1":
@@ -213,7 +211,15 @@ def main():
     p.add_argument("--public-building", nargs=2, type=int, required=True, metavar=("A","B"))
     p.add_argument("--eval-entrance", nargs=2, required=True, metavar=("A","B"))
     p.add_argument("--origin-node", required=True)
+    p.add_argument('--instruction-i2', help='explicit Chinese text for the I2 fixture')
+    p.add_argument('--instruction-i3', help='explicit Chinese text for the I3 fixture')
     cmd = p.parse_args()
+    instructions = {'I2': cmd.instruction_i2, 'I3': cmd.instruction_i3}
+    try:
+        parsed = {k: parsed_deadlines(ORDERS[k] if v is None else v, ('A','B'))
+                  for k, v in instructions.items()}
+    except ParseError as exc:
+        p.error(str(exc))
     if len(set(cmd.public_building)) != 2 or len(set(cmd.eval_entrance)) != 2:
         p.error("the two fictitious orders need different buildings and evaluator entrances")
     if cmd.input == "-":
@@ -233,11 +239,13 @@ def main():
         p.error("evaluator must use existing, independently verified public graph nodes")
     model = PrivateTruth(zip(("A","B"), cmd.eval_entrance))
     places = dict(zip(("A","B"),map(str,cmd.public_building)))
-    routes = [replay_visible(public, places, cmd.origin_node, scenario, rule, model.inspect, model.settle)
+    routes = [replay_visible(public, places, cmd.origin_node, scenario, rule, model.inspect, model.settle,
+                             instruction=instructions[scenario])
               for scenario in ORDERS for rule in ("near","deadline_then_near") for public in (m1,m2)]
     print(json.dumps({"source_sha256":sha256(raw).hexdigest(), "cleaned_sha256":sha256(reference).hexdigest(),
-                      "shared_nodes":len(m1["road_nodes"]), "shared_edges":len(m1["road_segments"]),
-                      "m1_exact_visible_search":{i:exact_m1_schedules(m1, places, cmd.origin_node, i)
+                      "parsed_deadlines_s":parsed, "shared_nodes":len(m1["road_nodes"]), "shared_edges":len(m1["road_segments"]),
+                      "m1_exact_visible_search":{i:exact_m1_schedules(m1, places, cmd.origin_node, i,
+                                                                                  instruction=instructions[i])
                                                  for i in ORDERS},
                       "runs":routes},ensure_ascii=True,sort_keys=True,indent=2))
 
