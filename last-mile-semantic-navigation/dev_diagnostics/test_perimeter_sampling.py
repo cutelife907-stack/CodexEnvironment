@@ -71,6 +71,11 @@ class PerimeterSamplingTests(unittest.TestCase):
         self.assertEqual(m2["outcome"], "probe_cap_or_no_candidate")
         self.assertEqual([x["positive"] for x in m2["events"] if x["kind"] == "probe"], [False])
 
+    def test_invalid_snap_gap_fails_before_geometry(self):
+        for gap in (0, -1, math.nan, math.inf, -math.inf):
+            with self.subTest(gap=gap), self.assertRaisesRegex(ValueError, "maximum snap gap"):
+                sampled_candidates({}, None, "1", spacing_m=2, max_gap_m=gap)
+
     def test_tie_break_dedup_and_ring_representation(self):
         d = DEGREES_PER_M
         graph = {"xy": {"1": [-4*d, 0], "2": [-d, 0], "3": [-d, 0], "4": [0, 0]},

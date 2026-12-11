@@ -27,6 +27,8 @@ def sampled_candidates(graph, ring, origin, *, spacing_m, max_gap_m):
     """Return {node: anonymous sample provenance} in first-snapping order."""
     if not math.isfinite(spacing_m) or spacing_m <= 0:
         raise ValueError("sample spacing must be positive and finite")
+    if not math.isfinite(max_gap_m) or max_gap_m <= 0:
+        raise ValueError("maximum snap gap must be positive and finite")
     if not ring:
         return {}
     if len(ring) < 4 or tuple(ring[0]) != tuple(ring[-1]):

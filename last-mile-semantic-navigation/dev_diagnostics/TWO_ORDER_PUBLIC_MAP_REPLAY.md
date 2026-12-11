@@ -34,7 +34,28 @@ per-order rejection list includes all remaining reachable candidate bounds.
 The observation channel is deterministic, idealized, and not empirically
 calibrated.
 
+## Optional discrete perimeter sampling
+
+Add `--m2-method perimeter-sampling` to use the same sampler as the I1
+replay for each order in I2 and I3. Sampling follows the public building
+outline at 2 m intervals by default; optionally pass a positive finite
+`--sample-spacing-m`. A sample can only nominate an existing road node
+in the origin's reachable component and within the fixed 2 m snap gap.
+Duplicate nominations retain the first sample and no nodes or edges are
+added. Dispatch, deadlines, probe cap and evaluator behavior are unchanged.
+
+Sampled M2 runs include `anonymous_candidate_trace` keyed by fictional
+order. Each entry links its ring sample index to a run-local, order-scoped
+candidate token. The same token on a walk and probe shows which candidate
+was actually investigated; a nominated but rejected stop has no such
+events. No raw node IDs or coordinates are printed. M1 and the default
+`outline-proximity` mode keep their existing output. The CLI tests use
+hand-built synthetic geometry; they are not a new real-map result.
+
 ## Anonymous fixed-window development result
+
+The following historical result uses the default continuous
+`outline-proximity` method, not discrete sampling.
 
 The same graph has 422 road nodes and 467 links. Public candidates A/B are
 2/1 in M1 and 4/3 in M2. Times below are seconds; travel is meters.

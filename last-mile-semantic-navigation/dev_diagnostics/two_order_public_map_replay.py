@@ -5,14 +5,16 @@ from fractions import Fraction
 from hashlib import sha256
 import json
 from itertools import permutations, product
+import math
 from pathlib import Path
 import sys
 
 from osm_window import MAX_BYTES, ROAD, bounds, load_bytes
 from semantic_stages import ParseError
 from dev_diagnostics.parsed_public_orders import PAIR_COMMANDS, parsed_deadlines
+from dev_diagnostics.perimeter_sampling import DEFAULT_SPACING_M
 from dev_diagnostics.paired_public_map_replay import (
-    CAP, HANDOFF_S, INSPECTION_S, SPEED_MM_PER_S, as_graph, outline_candidates, shortest,
+    CAP, HANDOFF_S, INSPECTION_S, SPEED_MM_PER_S, as_graph, m2_candidates, shortest,
 )
 
 PUBLIC = frozenset((None, "yes", "designated", "permissive", "official"))
@@ -105,7 +107,8 @@ def exact_m1_schedules(public, places, origin, scenario, *, instruction=None):
             "feasible_orderings": sorted({tuple(x["sequence"]) for x in feasible})}
 
 
-def replay_visible(public, mapped_buildings, anchor, scenario, priority, inspect, settle, *, instruction=None):
+def replay_visible(public, mapped_buildings, anchor, scenario, priority, inspect, settle, *,
+                   instruction=None, m2_method="outline-proximity", sample_spacing_m=DEFAULT_SPACING_M):
     if public["profile"] == "M2" and "entrance_markers" in public:
         raise AssertionError("M2 entrance metadata leaked")
     graph = as_graph(public)
@@ -113,15 +116,21 @@ def replay_visible(public, mapped_buildings, anchor, scenario, priority, inspect
         raise ValueError("anchor or public outline missing")
     tasks = parsed_deadlines(ORDERS[scenario] if instruction is None else instruction, mapped_buildings)
     preferred = {}
+    nominations = {}
+    sampled = public["profile"] == "M2" and m2_method == "perimeter-sampling"
     for letter, item in mapped_buildings.items():
         if public["profile"] == "M1":
             preferred[letter] = markers_for(public, item)
         else:
-            preferred[letter] = outline_candidates(public, item)
+            offered = m2_candidates(public, item, anchor, m2_method, sample_spacing_m)
+            preferred[letter] = offered
+            if sampled:
+                nominations[letter] = {node: {**entry, "node_token": f"{letter}-{entry['node_token']}"}
+                                       for node, entry in offered.items()}
     now, position, events, trace, road = Fraction(), anchor, [], [], 0
     last_site = "origin"
 
-    def walk(choice, letter):
+    def walk(choice, letter, node_token=None):
         nonlocal now, position, road
         cost, _, segment = choice
         assert segment.nodes[0] == position
@@ -131,6 +140,8 @@ def replay_visible(public, mapped_buildings, anchor, scenario, priority, inspect
         trace.append({"order":letter, "event":"walk", "time_s":float(now), "distance_m":cost/1000,
                       "path_sha256":sha256(",".join(segment.nodes).encode()).hexdigest(),
                       "path_nodes":len(segment.nodes)})
+        if node_token is not None:
+            trace[-1]["node_token"] = node_token
 
     while tasks:
         seq = []
@@ -170,12 +181,15 @@ def replay_visible(public, mapped_buildings, anchor, scenario, priority, inspect
                                                + INSPECTION_S + HANDOFF_S) for r in reachable if r)
                     assert candidate_bounds and candidate_bounds[0][1] == estimate
                     break
-                walk(choice, letter)
+                node_token = nominations[letter][choice[2].nodes[-1]]["node_token"] if sampled else None
+                walk(choice, letter, node_token)
                 now += INSPECTION_S
                 searches += 1
                 local.remove(position)
                 positive = inspect(letter, position)
                 trace.append({"order":letter, "event":"probe", "time_s":float(now), "positive":positive})
+                if node_token is not None:
+                    trace[-1]["node_token"] = node_token
                 if positive:
                     now += HANDOFF_S
                     ended = settle(letter, position, now, deadline)
@@ -197,7 +211,10 @@ def replay_visible(public, mapped_buildings, anchor, scenario, priority, inspect
                                          if ended.startswith("timeout_no_feasible_") else {})})
     return {"profile":public["profile"], "scenario":scenario, "ordering":priority,
             "public_candidate_counts":{k:len(v) for k,v in preferred.items()},
-            "outcomes":events, "trace":trace, "total_path_m":road/1000}
+            "outcomes":events, "trace":trace, "total_path_m":road/1000,
+            **({"m2_method": m2_method, "sample_spacing_m": sample_spacing_m,
+                "anonymous_candidate_trace": {k:list(v.values()) for k,v in nominations.items()}}
+               if sampled else {})}
 
 
 math_inf = float("inf")
@@ -213,7 +230,16 @@ def main():
     p.add_argument("--origin-node", required=True)
     p.add_argument('--instruction-i2', help='explicit Chinese text for the I2 fixture')
     p.add_argument('--instruction-i3', help='explicit Chinese text for the I3 fixture')
+    p.add_argument('--m2-method', choices=('outline-proximity', 'perimeter-sampling'),
+                   default='outline-proximity')
+    p.add_argument('--sample-spacing-m', type=float,
+                   help='positive spacing for perimeter-sampling (default: 2 m)')
     cmd = p.parse_args()
+    if cmd.sample_spacing_m is not None and (
+            cmd.m2_method != 'perimeter-sampling' or not math.isfinite(cmd.sample_spacing_m)
+            or cmd.sample_spacing_m <= 0):
+        p.error('--sample-spacing-m requires perimeter-sampling and a positive finite value')
+    spacing_m = DEFAULT_SPACING_M if cmd.sample_spacing_m is None else cmd.sample_spacing_m
     instructions = {'I2': cmd.instruction_i2, 'I3': cmd.instruction_i3}
     try:
         parsed = {k: parsed_deadlines(ORDERS[k] if v is None else v, ('A','B'))
@@ -240,7 +266,8 @@ def main():
     model = PrivateTruth(zip(("A","B"), cmd.eval_entrance))
     places = dict(zip(("A","B"),map(str,cmd.public_building)))
     routes = [replay_visible(public, places, cmd.origin_node, scenario, rule, model.inspect, model.settle,
-                             instruction=instructions[scenario])
+                             instruction=instructions[scenario], m2_method=cmd.m2_method,
+                             sample_spacing_m=spacing_m)
               for scenario in ORDERS for rule in ("near","deadline_then_near") for public in (m1,m2)]
     print(json.dumps({"source_sha256":sha256(raw).hexdigest(), "cleaned_sha256":sha256(reference).hexdigest(),
                       "parsed_deadlines_s":parsed, "shared_nodes":len(m1["road_nodes"]), "shared_edges":len(m1["road_segments"]),
