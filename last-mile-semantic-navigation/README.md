@@ -25,3 +25,13 @@ partitioning data. Outcomes are correct delivery, wrong delivery, timeout and
 explicit abandonment. The separate T0 fixture mathematically enumerates search-only detection
 probabilities; .396 is neither simulated nor a delivery score. A separate
 environment test checks the same unit-cost geometry and deadline. No real addresses, unpublished manuscripts or sealed data are included.
+
+### Offline map topology diagnostic
+
+Run `python3 -B osm_topology.py local-cleaned.json --bbox S W N E` with an
+offline Overpass-format input. For official map API XML, add `--xml
+--allow-building WAY_ID [WAY_ID ...]`; optionally add `--exclude-private`
+to exclude every XML road way tagged `access=private`, even when a foot
+override is present. The report contains anonymous counts and distances, no
+raw IDs or coordinates. Shared-node routes and geometric gaps are separate;
+neither proves a legal entrance or robot access. No example real data is stored.
