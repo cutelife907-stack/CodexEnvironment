@@ -4,7 +4,7 @@ import sys
 import unittest
 from pathlib import Path
 
-from research_workflow.validate import validate
+from research_workflow.validate import PRE_RUN_DOMAINS, validate
 
 
 ROOT = Path(__file__).resolve().parent
@@ -24,6 +24,10 @@ def formal():
         data_kind="formal_independent", formal_authorized=True,
         authorization_ref="DEMO-G3-DECISION", preregistration_id="DEMO-REG",
         freeze_sha256="a" * 64, reviewer="different-reviewer",
+        domain_reviews={domain: {"decision": "pass", "context": "fresh_task",
+                                 "reviewer": "demo-" + domain, "packet_id": "DEMO-" + domain,
+                                 "evidence_ref": "DEMO-evidence-" + domain}
+                        for domain in (*PRE_RUN_DOMAINS, "reproduction")},
         dual_split_acceptance={
             "manifest_sha256": "b" * 64,
             "map_family": {"accepted": True, "evidence_ref": "DEMO-Map"},
@@ -90,6 +94,38 @@ class WorkflowTests(unittest.TestCase):
         errors = validate(record)
         self.assertTrue(any("explicitly declared" in e for e in errors))
         self.assertTrue(any("authorization_ref" in e for e in errors))
+
+    def test_formal_domains_cannot_be_missing_or_overridden_by_other_passes(self):
+        for domain in PRE_RUN_DOMAINS:
+            record = formal()
+            del record["domain_reviews"][domain]
+            self.assertTrue(any(domain in e for e in validate(record)))
+        record = formal()
+        record["domain_reviews"]["practical_value"]["decision"] = "insufficient"
+        self.assertTrue(any("practical_value requires a pass" in e for e in validate(record)))
+
+    def test_role_reuse_and_inherited_context_are_rejected(self):
+        record = formal()
+        novelty = record["domain_reviews"]["novelty"]
+        method = record["domain_reviews"]["experiment_design"]
+        method["reviewer"] = novelty["reviewer"].upper()
+        method["packet_id"] = novelty["packet_id"]
+        method["context"] = "inherited"
+        errors = validate(record)
+        for fragment in ("must be distinct", "distinct task packet_id", "fresh task context"):
+            self.assertTrue(any(fragment in e for e in errors), errors)
+
+    def test_author_cannot_be_domain_reviewer(self):
+        record = formal()
+        record["domain_reviews"]["novelty"]["reviewer"] = record["author"]
+        self.assertTrue(any("novelty reviewer must be distinct" in e for e in validate(record)))
+
+    def test_post_run_requires_its_own_reproduction_review(self):
+        record = formal()
+        del record["domain_reviews"]["reproduction"]
+        self.assertTrue(any("reproduction" in e for e in validate(record)))
+        record["action"] = "schedule_research"
+        self.assertEqual(validate(record), [])
 
     def test_cli_example(self):
         result = subprocess.run(

@@ -23,6 +23,40 @@ def _same_actor(author, reviewer):
     return author.strip().casefold() == reviewer.strip().casefold()
 
 
+PRE_RUN_DOMAINS = ("novelty", "practical_value", "experiment_design", "statistics")
+
+
+def _domain_reviews(record, action):
+    required = PRE_RUN_DOMAINS + (("reproduction",) if action == "submit_research" else ())
+    records = record.get("domain_reviews")
+    if not isinstance(records, dict):
+        return ["Formal handoff needs separate domain_reviews."]
+    problems = []
+    actors, packets = set(), set()
+    author = record.get("author")
+    if _text(author):
+        actors.add(author.strip().casefold())
+    for domain in required:
+        signoff = records.get(domain)
+        if not isinstance(signoff, dict):
+            problems.append(f"Missing independent domain review: {domain}.")
+            continue
+        if signoff.get("decision") != "pass" or not _text(signoff.get("evidence_ref")):
+            problems.append(f"{domain} requires a pass with evidence_ref.")
+        if signoff.get("context") != "fresh_task":
+            problems.append(f"{domain} must declare a fresh task context.")
+        reviewer, packet = signoff.get("reviewer"), signoff.get("packet_id")
+        if not _text(reviewer) or reviewer.strip().casefold() in actors:
+            problems.append(f"{domain} reviewer must be distinct from author and other domain reviewers.")
+        else:
+            actors.add(reviewer.strip().casefold())
+        if not _text(packet) or packet.strip().casefold() in packets:
+            problems.append(f"{domain} requires a distinct task packet_id.")
+        else:
+            packets.add(packet.strip().casefold())
+    return problems
+
+
 def validate(record):
     """Return structural errors; never dispatch, write, or authorize anything."""
     if not isinstance(record, dict):
@@ -56,6 +90,7 @@ def validate(record):
         errors.append("Unknown action.")
 
     if stage == "formal":
+        errors.extend(_domain_reviews(record, action))
         if record.get("data_kind") not in ("formal_independent",):
             errors.append("Formal stage rejects synthetic examples, development data and unknown data kinds.")
         if record.get("formal_authorized") is not True:

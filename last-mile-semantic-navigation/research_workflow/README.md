@@ -67,3 +67,27 @@ python3 -B -m unittest discover -v
 
 正式研究的检验单位、统计门和裁决保存在私有台账。这里不保存私人链接、
 任务书、客户资料、封存数据、隐藏真值或可更改运行状态的凭证。
+
+## Context separation and domain review
+
+Use one fresh conversation and a separate packet per review domain. The
+coordinator shares minimal versioned inputs, not the whole project chat
+or author opinions. Novelty reviewers compare original nearest work
+without seeing the proposed method's performance. Practical-value
+reviewers receive de-identified assumptions and decision costs, not
+rankings. Experiment-design reviewers check strong controls and resource
+parity without access to holdout outputs. Statistical reviewers freeze
+metrics and sampling, then use blind labels where feasible. Independent
+reproduction reviewers rerun the frozen setup before seeing expected
+outputs. Record any unachievable blinding instead of calling it blind.
+No domain pass compensates for a failure elsewhere.
+
+A formal declaration additionally needs a `domain_reviews` object.
+Keys `novelty`, `practical_value`, `experiment_design`, and `statistics`
+are required before scheduling; submitting a formal research result also
+requires `reproduction`. Each entry records a distinct `reviewer` and
+`packet_id`, `context: "fresh_task"`, `decision: "pass"` and an
+`evidence_ref`. The author cannot be a domain reviewer. These are checked
+declarations, not proof of different real agents, actual isolation,
+adequate novelty, approval, or permissions. This check does not create
+conversations, disclose data, or dispatch work.
