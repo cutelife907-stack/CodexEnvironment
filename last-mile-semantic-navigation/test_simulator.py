@@ -1,7 +1,16 @@
 import unittest
-from dataclasses import FrozenInstanceError, fields
+from dataclasses import FrozenInstanceError, fields, replace
+from random import Random
+from unittest.mock import Mock, patch
 
-from simulator import A, B, Action, Environment, Observation, Problem, answered, detection_fixture, synthetic_order, unanswered
+from baseline_policies import BudgetGreedy, FixedThreshold
+from double_info_policy import DoubleInformation
+from dev_diagnostics.opportunity_gap_decomposition import tree_for
+
+from simulator import (
+    A, B, MASKS, QUERY_B, QUERY_L, QUERY_Q, Action, Environment, Observation,
+    Problem, QueryModel, answered, detection_fixture, synthetic_order, unanswered,
+)
 
 
 class SimulatorTests(unittest.TestCase):
@@ -160,6 +169,150 @@ class SimulatorTests(unittest.TestCase):
                 break
             if action is None or action in one.observe().actions():
                 self.assertEqual(one.step(action), two.step(action))
+
+
+class QueryModelTests(unittest.TestCase):
+    def env(self, model, *, deadline=4, delay=2, reply="A"):
+        problem = Problem((2, 3, 2), "missing", "low", deadline, query_model=model)
+        return Environment(problem, A, 12, delay, reply)
+
+    def test_config_is_public_but_immutable(self):
+        obs = self.env(QUERY_L).observe()
+        self.assertIs(obs.problem.query_model, QUERY_L)
+        with self.assertRaises(FrozenInstanceError):
+            obs.problem.query_model.wait_limit = 2
+        with self.assertRaises(ValueError):
+            QueryModel(delays_in=[.60, .20, .10, .10])
+        with self.assertRaises(ValueError):
+            QueryModel(reply_weights=([.85, .05, .10],) + QUERY_B.reply_weights[1:])
+
+    def test_early_release_can_deliver_exactly_on_deadline(self):
+        env = self.env(QUERY_B, delay=1)
+        first = env.step(Action("ask"))
+        self.assertEqual((first.time, first.event.reply, first.wait_ticks), (1, "A", 1))
+        self.assertIn(Action("deliver", "A"), first.actions())
+        self.assertNotIn(Action("deliver", "B"), first.actions())
+        delivered = env.step(Action("deliver", "A"))
+        self.assertEqual((delivered.time, delivered.outcome), (4, "correct"))
+        late = self.env(QUERY_B).step(Action("ask"))
+        self.assertEqual((late.time, late.event.reply), (2, "A"))
+        self.assertNotIn(Action("deliver", "A"), late.actions())
+
+    def test_l_merges_second_delay_and_not_third_or_none(self):
+        self.assertEqual(tuple(QUERY_L.effective_delay(d) for d in (1, 2, 3, None)), (1, 1, 3, None))
+        for delay in (1, 2, 3, None):
+            with self.subTest(delay=delay):
+                env = self.env(QUERY_L, delay=delay)
+                view = env.step(Action("ask"))
+                pri = view.problem.prior
+                self.assertEqual((view.time, view.wait_ticks), (1, 1))
+                if delay in (1, 2):
+                    self.assertEqual(view.event.reply, "A")
+                    self.assertAlmostEqual(view.posterior[-1], .010 / .296)
+                    self.assertEqual(view.posterior, answered(pri, 1, "A", query_model=QUERY_L))
+                    self.assertEqual(env.step(Action("deliver", "A")).outcome, "correct")
+                else:
+                    self.assertIsNone(view.event.reply)
+                    self.assertAlmostEqual(view.posterior[-1], .5)
+                    self.assertEqual(view.posterior, unanswered(pri, 1, query_model=QUERY_L))
+
+    def test_reply_at_deadline_is_observed_but_cannot_release_an_action(self):
+        for model in (QUERY_B, QUERY_L):
+            with self.subTest(model=model):
+                env = self.env(model, delay=1)
+                self.assertEqual(env.step(Action("inspect", "A")).time, 3)
+                final = env.step(Action("ask"))
+                self.assertEqual((final.time, final.event.reply, final.outcome), (4, "A", "timeout"))
+                self.assertEqual(final.actions(), ())
+
+    def test_q_error_mass_halved_by_legal_reply_set(self):
+        self.assertEqual(QUERY_Q.reply_weights, (
+            (.925, .025, .05), (.025, .925, .05), (.475, .475, .05), (.05, .05, .90),
+        ))
+        legal_indices = ({0}, {1}, {0, 1}, {2})
+        for mask, orig, tuned, legal in zip(MASKS, QUERY_B.reply_weights, QUERY_Q.reply_weights, legal_indices):
+            with self.subTest(mask=mask):
+                self.assertAlmostEqual(sum(p for i, p in enumerate(tuned) if i not in legal),
+                                       .5 * sum(p for i, p in enumerate(orig) if i not in legal))
+        view = self.env(QUERY_Q, delay=1).step(Action("ask"))
+        self.assertEqual(view.posterior, answered(view.problem.prior, 1, "A", query_model=QUERY_Q))
+        self.assertAlmostEqual(view.posterior[-1], .0025 / (.19425 + .0045 + .0285 + .0025))
+
+    def test_baseline_solvers_fail_closed_on_non_b_query_models(self):
+        double = DoubleInformation()
+        solvers = (BudgetGreedy(), FixedThreshold(), double, double.plan, double.action_values)
+        for model in (QUERY_Q, QUERY_L):
+            for solver in solvers:
+                env = self.env(model)
+                for view in (env.observe(), env.step(Action("abandon"))):
+                    with self.subTest(model=model, solver=solver, outcome=view.outcome):
+                        with self.assertRaisesRegex(ValueError, "only supports.*QUERY_B"):
+                            solver(view)
+            with self.assertRaisesRegex(ValueError, "only supports.*QUERY_B"):
+                tree_for(self.env(model).observe().problem)
+
+    def test_named_q_corrects_only_baseline_errors_and_keeps_latent_delay(self):
+        cases = (
+            # mask, original reply, legal corrected reply(s)
+            (A, "A", ("A",)), (B, "B", ("B",)),
+            (A | B, "A", ("A",)), (A | B, "B", ("B",)),
+            (0, "neither", ("neither",)),
+            (A, "B", ("A",)), (A, "neither", ("A",)),
+            (B, "A", ("B",)), (B, "neither", ("B",)),
+            (A | B, "neither", ("A", "B")),
+            (0, "A", ("neither",)), (0, "B", ("neither",)),
+        )
+        for mask, original, repaired in cases:
+            for coin in (.49, .5):
+                for legitimate in repaired:
+                    with self.subTest(mask=mask, original=original, coin=coin, chosen=legitimate):
+                        correction = Mock()
+                        correction.random.return_value = coin
+                        redistribution = Mock()
+                        redistribution.choice.return_value = legitimate
+
+                        def keyed_rng(*parts):
+                            return {"query-q-correct": correction,
+                                    "query-q-redistribute": redistribution}.get(parts[-1], Random(0))
+
+                        with patch("simulator._rng", side_effect=keyed_rng) as rng:
+                            with patch("simulator._draw", side_effect=[mask, 2, original]) as draw:
+                                env = synthetic_order(17, 9, query_model=QUERY_Q)
+                        event = env.step(Action("ask")).event
+                        self.assertEqual(event.reply, legitimate if coin < .5 else original)
+                        self.assertEqual((event.time, event.waited), (2, 2))
+                        self.assertEqual(draw.call_args.args[2], QUERY_B.reply_weights[MASKS.index(mask)])
+                        if original in repaired:
+                            correction.random.assert_not_called()
+                        else:
+                            rng.assert_any_call(17, 9, "query-q-correct")
+                            correction.random.assert_called_once_with()
+                        if coin < .5 and len(repaired) == 2:
+                            rng.assert_any_call(17, 9, "query-q-redistribute")
+                            redistribution.choice.assert_called_once_with(("A", "B"))
+                        else:
+                            redistribution.choice.assert_not_called()
+
+    def test_custom_model_uses_its_own_cdf_not_named_q_coupling(self):
+        custom = replace(QUERY_Q)
+        with patch("simulator._paired_q_reply") as paired:
+            with patch("simulator._draw", side_effect=[A, 1, "A"]) as draw:
+                env = synthetic_order(17, 9, query_model=custom)
+        self.assertEqual(env.step(Action("ask")).event.reply, "A")
+        self.assertEqual(draw.call_args.args[2], custom.reply_weights[0])
+        paired.assert_not_called()
+
+    def test_synthetic_draw_preserves_default_and_reuses_latent_l_draw(self):
+        baseline = synthetic_order(17, 9).step(Action("ask"))
+        self.assertEqual((baseline.time, baseline.event.reply), (2, "neither"))
+        self.assertEqual(baseline, synthetic_order(17, 9, query_model=QUERY_B).step(Action("ask")))
+        variant = synthetic_order(17, 9, query_model=QUERY_L).step(Action("ask"))
+        self.assertEqual((variant.time, variant.event.reply), (1, "neither"))
+        self.assertEqual(baseline.problem.edges, variant.problem.edges)
+        self.assertEqual(baseline.problem.prior, variant.problem.prior)
+        early = self.env(QUERY_B, delay=1).step(Action("ask"))
+        self.assertEqual(early.posterior, answered(early.problem.prior, 1, "A"))
+        self.assertAlmostEqual(early.posterior[-1], .02277904328)
 
 
 if __name__ == "__main__":

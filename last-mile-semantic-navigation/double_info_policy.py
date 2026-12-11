@@ -5,7 +5,7 @@ from math import isfinite
 
 from simulator import (
     Action, BITS, DELAYS_IN, DELAYS_OUT, DELAY_SUPPORT, MASKS,
-    REPLIES, REPLY_WEIGHTS, WAIT_LIMIT, Observation, Target,
+    REPLIES, REPLY_WEIGHTS, WAIT_LIMIT, Observation, Target, require_baseline_query_model,
 )
 
 _TARGETS: tuple[Target, ...] = ("A", "B")
@@ -58,6 +58,7 @@ class DoubleInformation:
 
     def plan(self, view: Observation) -> tuple[Action | None, float]:
         """Return the action and modeled continuation value; no past cost."""
+        require_baseline_query_model(view.problem)
         if view.outcome is not None or view.time >= view.problem.deadline:
             return None, 0.
         # In this interface only a nonterminal inspect can leave S: ask
@@ -72,6 +73,7 @@ class DoubleInformation:
 
     def action_values(self, view: Observation) -> dict[Action, float]:
         """Values of non-pruned root actions; ties preserve insertion order."""
+        require_baseline_query_model(view.problem)
         if view.outcome is not None or view.time >= view.problem.deadline:
             return {}
         problem, deadline = view.problem, view.problem.deadline

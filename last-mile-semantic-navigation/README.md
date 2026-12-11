@@ -26,6 +26,26 @@ explicit abandonment. The separate T0 fixture mathematically enumerates search-o
 probabilities; .396 is neither simulated nor a delivery score. A separate
 environment test checks the same unit-cost geometry and deadline. No real addresses, unpublished manuscripts or sealed data are included.
 
+### Query configuration (development fixtures only)
+
+Simulator entry points default to immutable `QUERY_B`. To exercise a named
+prototype, pass `query_model=QUERY_Q` or `query_model=QUERY_L` to `Problem`
+or `synthetic_order`. The case law is visible in `Observation.problem`;
+the realized delay, reply and hidden entrance set are not. Direct
+`Environment` fixtures supply a **latent** reply delay: L maps +2 to +1 but
+retains latent +3 and never-reply mass. Q halves incorrect labels for each
+legal set and reallocates the removed mass to legal labels. The public
+posterior helpers accept the same `query_model` keyword.
+
+These prototypes only change the simulator and public posterior helpers.
+Under the named Q prototype, synthetic sampling preserves every originally
+correct B reply. An independently keyed draw corrects half of originally wrong
+replies; for two legal labels, a separate draw chooses where to return the mass.
+A custom model samples its own CDF and does not promise this coupling.
+Legacy solvers remain B-only and reject other models rather than using mismatched
+likelihoods or wait limits.
+No formal comparison or experiment is part of this change.
+
 ### Offline map topology diagnostic
 
 Run `python3 -B osm_topology.py local-cleaned.json --bbox S W N E` with an

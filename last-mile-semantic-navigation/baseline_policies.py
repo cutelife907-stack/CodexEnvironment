@@ -5,7 +5,7 @@ from dataclasses import dataclass
 
 from simulator import (
     BITS, DELAYS_IN, DELAYS_OUT, DELAY_SUPPORT, MASKS, REPLIES,
-    REPLY_WEIGHTS, WAIT_LIMIT, Action, Observation, Problem, Target,
+    REPLY_WEIGHTS, WAIT_LIMIT, Action, Observation, Problem, Target, require_baseline_query_model,
 )
 
 EPSILON = 1e-12
@@ -77,6 +77,7 @@ class BudgetGreedy:
             raise ValueError("penalties must be finite and nonnegative")
 
     def __call__(self, view: Observation) -> Action | None:
+        require_baseline_query_model(view.problem)
         problem, position, now, belief = view.problem, view.position, view.time, view.posterior
         if view.outcome is not None or now >= problem.deadline:
             return None
@@ -115,6 +116,7 @@ class FixedThreshold:
             raise ValueError("thresholds must be probabilities")
 
     def __call__(self, view: Observation) -> Action | None:
+        require_baseline_query_model(view.problem)
         problem, position, now, belief = view.problem, view.position, view.time, view.posterior
         if view.outcome is not None or now >= problem.deadline:
             return None

@@ -14,7 +14,7 @@ from math import floor, ceil
 import json, numpy as np
 from scipy.optimize import linprog
 from scipy.sparse import coo_matrix
-from simulator import Problem, MASKS, BITS, DELAYS_IN, DELAYS_OUT, DELAY_SUPPORT, REPLIES, REPLY_WEIGHTS, WAIT_LIMIT
+from simulator import Problem, MASKS, BITS, DELAYS_IN, DELAYS_OUT, DELAY_SUPPORT, REPLIES, REPLY_WEIGHTS, WAIT_LIMIT, require_baseline_query_model
 
 # Exact joint probabilities in millionths (prior x delay x reply).
 M=10**6
@@ -169,6 +169,7 @@ def ends(p,now,loc,belief,target):
  pc=sum(w for w,m in zip(belief,MASKS) if m&BITS[target])
  return (1.,1.-pc,0.,0.)
 def verify(p,kind,target,continuations):
+ require_baseline_query_model(p)
  if kind=="abandon":return (0.,0.,0.,0.)
  if kind=="direct":return ends(p,0,"S",p.prior,target)
  out=[0.]*4

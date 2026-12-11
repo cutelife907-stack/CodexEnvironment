@@ -7,7 +7,7 @@ import json, numpy as np
 from scipy.optimize import linprog
 from scipy.sparse import coo_matrix
 from map_families import family_key, raw_geometry_support
-from simulator import Problem, MASKS, BITS, DELAYS_IN, DELAYS_OUT, DELAY_SUPPORT, REPLIES, REPLY_WEIGHTS, WAIT_LIMIT
+from simulator import Problem, MASKS, BITS, DELAYS_IN, DELAYS_OUT, DELAY_SUPPORT, REPLIES, REPLY_WEIGHTS, WAIT_LIMIT, require_baseline_query_model
 ID='EXP-20261212-001:PILOT-DEVELOPMENT-v1'
 g=defaultdict(list)
 for e in raw_geometry_support(): g[family_key(e)].append(e)
@@ -108,6 +108,7 @@ print("L2",L,float(L),"U2",U,float(U),"metrics",[(str(x),float(x)) for x in agg]
 from simulator import answered,unanswered
 flow=dict(zip(meta,z))
 def replay(p,h,pos,now,belief,parent,can_scan,can_ask):
+ require_baseline_query_model(p)
  if not parent:return [0.]*4
  out=[0.]*4
  for a in ('deliverA','deliverB','scanA','scanB','ask'):

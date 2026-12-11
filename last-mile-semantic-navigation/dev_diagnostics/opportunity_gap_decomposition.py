@@ -11,7 +11,7 @@ from pathlib import Path
 from map_families import family_key, raw_geometry_support
 from simulator import (
     BITS, DELAYS_IN, DELAYS_OUT, DELAY_SUPPORT, MASKS, REPLIES, REPLY_WEIGHTS,
-    WAIT_LIMIT, Problem,
+    WAIT_LIMIT, Problem, require_baseline_query_model,
 )
 
 SCOPE = "EXP-20261212-001:PILOT-DEVELOPMENT-v1"
@@ -52,6 +52,7 @@ def integer_joint(joint, likelihood, denominator):
 
 def tree_for(problem):
     """Rebuild the declared two-information-action public observation tree."""
+    require_baseline_query_model(problem)
     delays = tuple(hundredths(DELAYS_IN if mask else DELAYS_OUT) for mask in MASKS)
     messages = tuple(hundredths(weights) for weights in REPLY_WEIGHTS)
 

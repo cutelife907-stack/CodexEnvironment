@@ -10,7 +10,7 @@ from hashlib import sha256
 from fractions import Fraction
 from time import perf_counter
 from map_families import family_key, raw_geometry_support
-from simulator import MASKS,BITS,Problem,DELAYS_IN,DELAYS_OUT,DELAY_SUPPORT,REPLIES,REPLY_WEIGHTS
+from simulator import MASKS,BITS,Problem,DELAYS_IN,DELAYS_OUT,DELAY_SUPPORT,REPLIES,REPLY_WEIGHTS, require_baseline_query_model
 
 ID='EXP-20261212-001:PILOT-DEVELOPMENT-v1'
 G=defaultdict(list)
@@ -42,6 +42,7 @@ def posterior(b,l):
 def delivery_prob(b,x):
  return sum(p for p,m in zip(b,MASKS) if m & BITS[x])
 def law(p,rho):
+ require_baseline_query_model(p)
  marginal=(.50,.20,.125,.175) if p.completeness=="missing" else DELAYS_IN
  true=tuple(tuple(rho*a+(1-rho)*b for a,b in zip(DELAYS_IN if m else DELAYS_OUT,marginal))
             for m in MASKS)
@@ -53,6 +54,7 @@ def observations(delays,limit):
  yield limit,None,tuple(sum(x for dt,x in zip(DELAY_SUPPORT,row) if dt is None or dt>limit)
                         for row in delays),(1.,)*len(MASKS)
 def plan(p,pos,t,b,can_scan,can_ask,delays):
+ require_baseline_query_model(p)
  best,value="abandon",0.
  if t>=p.deadline:return None,0.
  def consider(action,v):
