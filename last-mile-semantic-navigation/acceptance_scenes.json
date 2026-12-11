@@ -1,0 +1,48 @@
+{
+  "schema_version": 1,
+  "provenance": "Fictional deterministic 2D layout; no OSM snapshot, real address, customer, or sealed data. Coordinates and elapsed values are synthetic units.",
+  "base_graph": {
+    "start": "S",
+    "road_xy": {"S": [0, 0], "N": [2, 0], "F": [0, 5]},
+    "road_edges": [["S", "N", 2], ["S", "F", 5]],
+    "building_outlines": {
+      "虚构青禾楼": [[1, 1], [3, 1], [3, 3], [1, 3]],
+      "虚构云帆楼": [[1, 4], [3, 4], [3, 6], [1, 6]]
+    }
+  },
+  "evaluator_truth": {
+    "entrance_xy": {"E_NEAR": [2, 1], "E_FAR": [1, 5]},
+    "entrance_edges": [["N", "E_NEAR", 1], ["F", "E_FAR", 1]],
+    "legal_entrances": {"虚构青禾楼": ["E_NEAR"], "虚构云帆楼": ["E_FAR"]}
+  },
+  "map_profiles": {
+    "M1": {"entrances_visible": true},
+    "M2": {"entrances_visible": false}
+  },
+  "instruction_cases": [
+    {
+      "id": "I1",
+      "kind": "single-layered-address",
+      "instruction": "请将一单送到虚构青禾楼1单元2层。",
+      "orders": [{"id": "near", "building": "虚构青禾楼", "unit": 1, "floor": 2, "deadline": 30, "service": 1}]
+    },
+    {
+      "id": "I2",
+      "kind": "multiple-addresses-no-urgency",
+      "instruction": "送两单：虚构云帆楼2单元3层一单，虚构青禾楼1单元2层一单。",
+      "orders": [
+        {"id": "far", "building": "虚构云帆楼", "unit": 2, "floor": 3, "deadline": 30, "service": 1},
+        {"id": "near", "building": "虚构青禾楼", "unit": 1, "floor": 2, "deadline": 30, "service": 1}
+      ]
+    },
+    {
+      "id": "I3",
+      "kind": "hard-deadline-conflict",
+      "instruction": "虚构青禾楼1单元2层一单，最迟第20拍完成；虚构云帆楼2单元3层一单，最迟第8拍完成。",
+      "orders": [
+        {"id": "near", "building": "虚构青禾楼", "unit": 1, "floor": 2, "deadline": 20, "service": 1},
+        {"id": "far", "building": "虚构云帆楼", "unit": 2, "floor": 3, "deadline": 8, "service": 1}
+      ]
+    }
+  ]
+}
