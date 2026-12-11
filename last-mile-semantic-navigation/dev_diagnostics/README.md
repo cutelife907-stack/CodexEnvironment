@@ -68,3 +68,34 @@ as the certificate, not byte identity of an exported policy. A line labeled
 later verified `det certificate` is a feasible deterministic witness. These
 are class-specific development bounds, not baselines' empirical results or
 a claim of generalization.
+
+### Optional same-graph A*/Dijkstra diagnostic
+
+Run locally from the project directory with an offline OSM 0.6 JSON response:
+
+```bash
+python3 -B -m dev_diagnostics.route_pair --input synthetic.json \
+  --bbox S W N E --origin-node START_ID --target-node TARGET_ID
+```
+
+Both endpoints must be on the cleaned road graph. The command reuses the
+conservative OSM window importer and existing integer millimetre conversion.
+It does not change edge weights or default planning. Dijkstra and A* use the
+same search implementation, with zero and certified geometric heuristics,
+respectively. For the fixed destination, A* uses a local equirectangular
+projection in millimetres scaled conservatively by the minimum
+edge-weight/projected-length ratio (capped at one), then rounded down. The
+command checks the actual integer heuristic for consistency against every
+edge in both directions and checks that the destination heuristic is zero.
+Those checks imply admissibility by summing along a path. A failed check
+or all-zero projection is explicitly reported as zero fallback.
+
+Each returned route is independently checked against source graph edge
+weights. Equal-cost paths can differ. Path digests are keyed with a fresh,
+discarded per-run key: compare them only within one report. They do not
+expose raw node IDs or coordinates. Valid heap pops exclude stale entries
+and include the destination when reached. Elapsed nanoseconds cover each
+single search and path reconstruction, not graph loading, heuristic setup
+or route verification. These are descriptive development diagnostics,
+not benchmark timings or a speedup claim. No access or delivery legality
+is inferred.
