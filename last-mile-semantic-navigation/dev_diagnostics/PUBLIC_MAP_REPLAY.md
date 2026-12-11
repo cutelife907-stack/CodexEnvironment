@@ -2,8 +2,9 @@
 
 One fictitious order and the same node-connected pedestrian graph are used for
 both observation profiles. M1 sees mapped entrance markers; M2 sees the
-identical road and building layers without markers. Its probe candidates are
-existing road nodes at most 2 m from the public outline; the algorithm never
+identical road and building layers without markers. With the historical/default
+`outline-proximity` method, M2 probe candidates are existing road nodes at
+most 2 m from the continuous public outline; the algorithm never
 creates a connector or receives a list of legal doors. The evaluator gives an
 idealized positive/negative observation only after the policy reaches a candidate
 and spends 4 s probing. A handoff takes 5 s and requires an evaluator-designated
@@ -31,7 +32,48 @@ immutable: record the raw SHA-256 and source object versions, then compare
 results only when the input identity matches. The code prints anonymous door
 labels and path hashes rather than raw coordinate arrays or OSM node lists.
 
-## Recorded development run (anonymous)
+### Opt-in discrete perimeter sampling (I1 only)
+
+Use the same CLI with `--m2-method perimeter-sampling`. Optionally pass
+`--sample-spacing-m 2` (default: 2 m). This fixed, preselected default matches
+the 2 m snap radius in scale; the maximum along-ring gap between neighboring
+samples is 2 m. It was not fit to replay outcomes. Change the spacing only as
+an explicit development input, not from the replay's observed result.
+
+The importer supplies a closed ring. Starting from the lexicographically
+smallest (lat, lon) vertex, choose the lexicographically smaller traversal
+direction and interpolate at arc lengths 0, spacing, 2 × spacing, … strictly
+before closure in a local planar projection. The perimeter sample is not a
+road or an entrance. Each sample may nominate its nearest original road node
+within 2 m in the origin's connected component (exact ties: lower numeric
+node ID); discard unmatched samples and keep only the earliest nomination
+of any repeated node. A missing outline or no eligible nodes yields no
+candidate, never a fallback to continuous proximity. Routing and travel
+still use existing road edges only. This is a local metric approximation;
+neither a snap nor a positive synthetic probe verifies physical access.
+
+The output's M2 candidate trace relates sample index and arc length to a
+run-local candidate token and snap offset. Walk and subsequent probe events
+refer to the same token. Neither the trace nor these events include raw IDs
+or coordinates. As in legacy reports, input/path hashes and aggregate metrics
+remain; the output is not a claim of resistance to linkage given source data.
+
+Reproduce with the fabricated fixture and the actual CLI (no real map needed):
+
+```sh
+python -B -m unittest -v dev_diagnostics.test_perimeter_sampling
+```
+
+The fixture tests a negative probe after walking 4 m and a positive probe
+after walking another 5 m. An even closer disconnected node is ineligible.
+On the identical graph and with the same 2 m threshold, the coarse 10 m
+sampling case can only probe the first node, while continuous proximity
+also nominates the second. These are deterministic interface checks,
+not a policy-performance comparison. I2/I3 retain their legacy continuous
+proximity method; no historical run configuration or result has been rerun
+or changed.
+
+## Recorded development run (anonymous, legacy outline proximity)
 
 The OSM-based map had 191 road nodes, 207 segments and one approved public
 building outline. The two evaluator doors were 43.877 m and 216.220 m from
