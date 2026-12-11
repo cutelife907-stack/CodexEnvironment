@@ -35,3 +35,7 @@ to exclude every XML road way tagged `access=private`, even when a foot
 override is present. The report contains anonymous counts and distances, no
 raw IDs or coordinates. Shared-node routes and geometric gaps are separate;
 neither proves a legal entrance or robot access. No example real data is stored.
+
+## 科研工作流与交接
+
+公开的角色职责、科研验收门和只读交接校验命令见 [research_workflow/README.md](research_workflow/README.md)。这不是实验运行或正式审批入口。

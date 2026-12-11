@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "task_id": "DEMO-MAINT-001",
+  "project_state": "PAUSED",
+  "action": "maintenance",
+  "stage": "maintenance",
+  "maintenance_scope": "architecture_migration",
+  "author": "example-coordinator",
+  "input_version": "example-v1",
+  "evidence": ["Synthetic example; no research input"],
+  "limitations": ["Does not resume existing research"],
+  "acceptance": ["Prior evidence is preserved and no research is dispatched"]
+}
