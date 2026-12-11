@@ -1,0 +1,56 @@
+# Offline paired replay of a public map window
+
+One fictitious order and the same node-connected pedestrian graph are used for
+both observation profiles. M1 sees mapped entrance markers; M2 sees the
+identical road and building layers without markers. Its probe candidates are
+existing road nodes at most 2 m from the public outline; the algorithm never
+creates a connector or receives a list of legal doors. The evaluator gives an
+idealized positive/negative observation only after the policy reaches a candidate
+and spends 4 s probing. A handoff takes 5 s and requires an evaluator-designated
+door and completion at or before the limit. Simulated travel is 1.2 m/s, with a
+maximum of four probes; the same case is run at 60 s and 45 s, not treated as two
+independent orders. The 45 s rule prechecks whether finishing can fit and logs a
+deadline failure with zero travel if the first probe cannot possibly fit.
+
+## Reproduce
+
+From the project directory, use Python 3.12; only standard library and the
+project's existing OSM and routing modules are needed:
+
+```sh
+python -B -m unittest dev_diagnostics.test_paired_public_map_replay
+python -B -m dev_diagnostics.paired_public_map_replay \
+  --input /path/to/local-osm-map.json --bbox SOUTH WEST NORTH EAST \
+  --public-building-way PUBLIC_BUILDING_ID --origin-node PUBLIC_ANCHOR_ID \
+  --eval-entrance VERIFIED_PUBLIC_DOOR_1 VERIFIED_PUBLIC_DOOR_2
+```
+
+Alternatively use `--input -` (the default) and pipe the JSON. Acquire and
+verify a small OSM map window separately. Do not treat the current snapshot as
+immutable: record the raw SHA-256 and source object versions, then compare
+results only when the input identity matches. The code prints anonymous door
+labels and path hashes rather than raw coordinate arrays or OSM node lists.
+
+## Recorded development run (anonymous)
+
+The OSM-based map had 191 road nodes, 207 segments and one approved public
+building outline. The two evaluator doors were 43.877 m and 216.220 m from
+the origin, respectively; both observation profiles used the same graph.
+
+| Limit | Profile | Outcome | End (s) | Travel (m) | Probes |
+|---:|:---|:---|---:|---:|---:|
+| 60 s | M1 | Correct | 41.564167 | 43.877 | 0 |
+| 60 s | M2 | Correct, same door and route as M1 | 45.564167 | 43.877 | 1 |
+| 45 s | M1 | Correct, same route | 41.564167 | 43.877 | 0 |
+| 45 s | M2 | No feasible probe plus handoff before cutoff | 45.000000 | 0 | 0 |
+
+M2's four reachable geometry-based candidates were 43.877, 127.478, 211.013
+and 216.220 m from the origin. Under this M2 policy a positive probe is
+required before handoff. Even its first candidate gives a lower bound of
+43.877 / 1.2 + 4 + 5 = 45.564167 s. The 45 s case did **not** actually reach
+a candidate: it had zero travel and zero probes. The nearer legal door was
+first in M2's distance ranking. This single public-map case demonstrates map
+input and terminal accounting, not accuracy in the wild, actual probe sensor
+performance or legal permission to operate a robot. No real orders, map bytes,
+geometries or route coordinate lists are included. Map data attribution:
+[© OpenStreetMap contributors](https://www.openstreetmap.org/copyright).
