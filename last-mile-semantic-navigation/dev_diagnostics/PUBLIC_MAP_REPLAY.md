@@ -106,3 +106,29 @@ to the same command to replay just the 45-second deadline. The fixture
 interprets integer deadline values as simulation seconds; legacy 拍 wording
 is accepted on that same time scale. Unit and floor are parsed fields, not
 indoor navigation destinations.
+
+### Opt-in fictional handoff markers (developer fixtures only)
+
+The single-order replay (I1) accepts `--simulated-handoff-markers NODE [NODE ...]`
+for the selected building. The two-order replay (I2/I3) accepts
+`--simulated-handoff-markers NODE_A NODE_B` in the same order as
+`--public-building A B`. This means **real OSM road network + fictional handoff
+nodes**, not physical entrances or access authorization. Use only explicit,
+preselected fixture nodes; the option does not guess a node from the outline.
+
+Each nominated node must already occur in the sanitized road graph, be reachable
+from the origin on that graph, and be within the existing 2 m outline-proximity
+limit of its assigned building. The assigned building must have a verified
+outline. The overlay replaces M1's marker *choices* for those buildings without
+adding graph nodes, segments, geometry, or OSM entrance tags. In I2/I3 both the
+visible replay and exact M1 schedule search use the same fictional choices. The
+legacy real-marker checks, including the exact polygon-vertex check in I2/I3,
+are unchanged when the option is omitted.
+
+M2 sees none of the overlay, retains the chosen candidate method, and uses the
+same graph and deadlines. Both profiles are scored against the separate,
+unchanged `--eval-entrance` input. In overlay-mode fixtures those evaluator
+arguments represent synthetic delivery truth, not a statement about real-world
+entrances. A nomination need not match that truth and can therefore be scored
+wrong. Only opted-in JSON includes `"simulated_handoff_markers": true`; it does
+not emit the nominated raw node IDs or coordinates.

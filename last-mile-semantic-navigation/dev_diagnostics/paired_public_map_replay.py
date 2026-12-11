@@ -112,6 +112,34 @@ def shortest(graph, origin, candidates):
     return min(good, default=None)
 
 
+SIMULATED_MARKERS = "simulated_handoff_markers"
+
+
+def with_simulated_markers(public, building_nodes, origin):
+    """Copy the M1 view with explicit fixture nominations, never search for a node."""
+    if public["profile"] != "M1" or SIMULATED_MARKERS in public or not building_nodes:
+        raise ValueError("simulated handoff overlay requires an unmodified M1 view")
+    graph = as_graph(public)
+    if origin not in graph["xy"]:
+        raise ValueError("anchor is not in verified graph")
+    validated = {}
+    for building, nodes in building_nodes.items():
+        ring = public["building_outlines"].get(building)
+        if not ring:
+            raise ValueError("simulated handoff building has no verified outline")
+        if not nodes or len(set(nodes)) != len(nodes):
+            raise ValueError("simulated handoff nodes must be nonempty and distinct per building")
+        for node in nodes:
+            if node not in graph["xy"]:
+                raise ValueError("simulated handoff node is absent from the verified road graph")
+            if outline_gap_m(graph["xy"][node], ring) > MAX_GAP_M:
+                raise ValueError("simulated handoff node is outside the building proximity limit")
+            if shortest(graph, origin, (node,)) is None:
+                raise ValueError("simulated handoff node is unreachable from the anchor")
+        validated[building] = tuple(nodes)
+    return {**public, SIMULATED_MARKERS: validated}
+
+
 class Evaluator:
     """Synthetic truth supplied out-of-band; only return an observation at a node."""
 
@@ -156,8 +184,10 @@ def public_replay(public, building, origin, deadline, inspect, settle, *,
         return outcome
 
     if public["profile"] == "M1":
-        choice = shortest(graph, here, [x["node"] for x in public["entrance_markers"]])
-        candidate_count = len(public["entrance_markers"])
+        markers = (public[SIMULATED_MARKERS][building] if SIMULATED_MARKERS in public
+                   else [x["node"] for x in public["entrance_markers"]])
+        choice = shortest(graph, here, markers)
+        candidate_count = len(markers)
         if choice is None:
             outcome = "no_reachable_marked_entrance"
         elif now + Fraction(choice[0], SPEED_MM_PER_S) + HANDOFF_S > deadline:
@@ -166,7 +196,7 @@ def public_replay(public, building, origin, deadline, inspect, settle, *,
             walk(choice)
             outcome = finish()
     else:
-        if "entrance_markers" in public:
+        if "entrance_markers" in public or SIMULATED_MARKERS in public:
             raise AssertionError("hidden-entrance profile leaked door labels")
         nominations = m2_candidates(public, building, origin, m2_method, sample_spacing_m)
         candidates = set(nominations)
@@ -208,6 +238,8 @@ def main():
     ap.add_argument("--origin-node", required=True)
     ap.add_argument("--eval-entrance", nargs="+", required=True,
                     help="offline evaluator-only independently verified public entrances")
+    ap.add_argument("--simulated-handoff-markers", nargs="+", metavar="NODE",
+                    help="use explicit fictional M1 road handoff nodes for the selected building")
     ap.add_argument('--instruction', help='explicit Chinese fixture address and deadline; default runs the two I1 texts')
     ap.add_argument("--m2-method", choices=("outline-proximity", "perimeter-sampling"),
                     default="outline-proximity")
@@ -240,6 +272,12 @@ def main():
         ap.error("anchor is not in verified graph")
     if not set(args.eval_entrance) <= set(full["road_nodes"]):
         ap.error("a verified evaluator entrance is absent from the road graph")
+    if args.simulated_handoff_markers is not None:
+        try:
+            full = with_simulated_markers(
+                full, {str(args.public_building_way): args.simulated_handoff_markers}, args.origin_node)
+        except ValueError as exc:
+            ap.error(str(exc))
     eval_only = Evaluator(args.eval_entrance)
     door_label = {node: f"door-{i+1}" for i, node in enumerate(sorted(set(args.eval_entrance), key=int))}
     try:
@@ -278,6 +316,8 @@ def main():
               "sample_spacing_m": spacing_m if args.m2_method == "perimeter-sampling" else None,
               "evaluator_only_shortest_m": distances, "anonymous_reachable_m2_candidate_distances_m": candidate_m, "same_handoff_target_by_deadline": same,
               "runs": evaluated}
+    if args.simulated_handoff_markers is not None:
+        result[SIMULATED_MARKERS] = True
     print(json.dumps(result, sort_keys=True, indent=2))
 
 

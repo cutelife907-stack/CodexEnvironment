@@ -96,3 +96,7 @@ to reverse the input clauses without swapping the building-to-deadline
 association. Unknown, repeated, missing, or unbound addresses and omitted
 deadlines stop the CLI before replay. This is a restricted development
 grammar, not a real customer address or indoor delivery.
+
+For explicitly nominated fictional handoff nodes, see [the separate simulation-only
+overlay](PUBLIC_MAP_REPLAY.md#opt-in-fictional-handoff-markers-developer-fixtures-only).
+Omitting it preserves the physical marker-to-building gate.

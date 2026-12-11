@@ -14,7 +14,8 @@ from semantic_stages import ParseError
 from dev_diagnostics.parsed_public_orders import PAIR_COMMANDS, parsed_deadlines
 from dev_diagnostics.perimeter_sampling import DEFAULT_SPACING_M
 from dev_diagnostics.paired_public_map_replay import (
-    CAP, HANDOFF_S, INSPECTION_S, SPEED_MM_PER_S, as_graph, m2_candidates, shortest,
+    CAP, HANDOFF_S, INSPECTION_S, SIMULATED_MARKERS, SPEED_MM_PER_S, as_graph, m2_candidates,
+    shortest, with_simulated_markers,
 )
 
 PUBLIC = frozenset((None, "yes", "designated", "permissive", "official"))
@@ -75,6 +76,8 @@ class PrivateTruth:
 
 
 def markers_for(public, item):
+    if SIMULATED_MARKERS in public:
+        return set(public[SIMULATED_MARKERS][item])
     polygon = public["building_outlines"][item]
     return {z["node"] for z in public["entrance_markers"]
             if z["xy"] in polygon and z["node"] in public["road_nodes"]}
@@ -109,7 +112,7 @@ def exact_m1_schedules(public, places, origin, scenario, *, instruction=None):
 
 def replay_visible(public, mapped_buildings, anchor, scenario, priority, inspect, settle, *,
                    instruction=None, m2_method="outline-proximity", sample_spacing_m=DEFAULT_SPACING_M):
-    if public["profile"] == "M2" and "entrance_markers" in public:
+    if public["profile"] == "M2" and ("entrance_markers" in public or SIMULATED_MARKERS in public):
         raise AssertionError("M2 entrance metadata leaked")
     graph = as_graph(public)
     if anchor not in graph["xy"] or any(b not in public["building_outlines"] for b in mapped_buildings.values()):
@@ -228,6 +231,8 @@ def main():
     p.add_argument("--public-building", nargs=2, type=int, required=True, metavar=("A","B"))
     p.add_argument("--eval-entrance", nargs=2, required=True, metavar=("A","B"))
     p.add_argument("--origin-node", required=True)
+    p.add_argument("--simulated-handoff-markers", nargs=2, metavar=("A", "B"),
+                   help="use explicit fictional M1 road handoff nodes for buildings A and B")
     p.add_argument('--instruction-i2', help='explicit Chinese text for the I2 fixture')
     p.add_argument('--instruction-i3', help='explicit Chinese text for the I3 fixture')
     p.add_argument('--m2-method', choices=('outline-proximity', 'perimeter-sampling'),
@@ -265,6 +270,13 @@ def main():
         p.error("evaluator must use existing, independently verified public graph nodes")
     model = PrivateTruth(zip(("A","B"), cmd.eval_entrance))
     places = dict(zip(("A","B"),map(str,cmd.public_building)))
+    if cmd.simulated_handoff_markers is not None:
+        try:
+            m1 = with_simulated_markers(m1, {building: (node,) for building, node in
+                                             zip(places.values(), cmd.simulated_handoff_markers)},
+                                        cmd.origin_node)
+        except ValueError as exc:
+            p.error(str(exc))
     routes = [replay_visible(public, places, cmd.origin_node, scenario, rule, model.inspect, model.settle,
                              instruction=instructions[scenario], m2_method=cmd.m2_method,
                              sample_spacing_m=spacing_m)
@@ -274,7 +286,8 @@ def main():
                       "m1_exact_visible_search":{i:exact_m1_schedules(m1, places, cmd.origin_node, i,
                                                                                   instruction=instructions[i])
                                                  for i in ORDERS},
-                      "runs":routes},ensure_ascii=True,sort_keys=True,indent=2))
+                      "runs":routes,
+                      **({SIMULATED_MARKERS: True} if cmd.simulated_handoff_markers is not None else {})},ensure_ascii=True,sort_keys=True,indent=2))
 
 
 if __name__ == "__main__":
